@@ -1,0 +1,173 @@
+name: FoodDay native PG17 single review
+on:
+  workflow_dispatch:
+    inputs:
+      approved_commit:
+        description: 'Independently approved final commit (40 lowercase hex characters)'
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: foodday-r4-pg17-single
+  cancel-in-progress: false
+jobs:
+  native:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'foodday-preview-xun533772/foodday-pg17-validation' &&
+      github.repository_id == '1515019213' &&
+      github.actor == 'xun533772-afk' && github.actor_id == '367344224' && github.triggering_actor == github.actor &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' && toJSON(github.event.repository.fork) == 'false' &&
+      github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' &&
+      github.run_number == '1' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PIN_REPO: '1515019213'
+      PIN_ROOT: 'a1c168b722be57222f00ca058ab6fb27edf578e4'
+      PIN_INPUTS: '041d85ac7c662ee467c8e5d82a6b2b39710b1a15'
+      APPROVED_HEAD: ${{ vars.FD_R4_APPROVED_COMMIT }}
+      APPROVED_WORKFLOW: ${{ vars.FD_R4_WORKFLOW_SHA256 }}
+      DISPATCH_HEAD: ${{ inputs.approved_commit }}
+      WORKFLOW_HEAD: ${{ github.workflow_sha }}
+      WORKFLOW_PATH: ${{ github.workflow_ref }}
+    steps:
+      - name: Require independently frozen repository, history and workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_REPOSITORY" == foodday-preview-xun533772/foodday-pg17-validation ]]
+          [[ "$GITHUB_ACTOR" == xun533772-afk && "$GITHUB_ACTOR_ID" == 367344224 && "$GITHUB_TRIGGERING_ACTOR" == "$GITHUB_ACTOR" ]]
+          [[ "$PIN_REPO" =~ ^[1-9][0-9]*$ && "$PIN_REPO" == "$GITHUB_REPOSITORY_ID" ]]
+          [[ "$WORKFLOW_PATH" == "$GITHUB_REPOSITORY/.github/workflows/foodday-r4-pg17.yml@$GITHUB_REF" ]]
+          [[ "$GITHUB_RUN_NUMBER" == 1 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$PIN_ROOT" =~ ^[0-9a-f]{40}$ && ! "$PIN_ROOT" =~ ^0+$ ]]
+          [[ "$PIN_INPUTS" =~ ^[0-9a-f]{40}$ && ! "$PIN_INPUTS" =~ ^0+$ && "$PIN_INPUTS" != "$PIN_ROOT" ]]
+          [[ "$APPROVED_HEAD" =~ ^[0-9a-f]{40}$ && ! "$APPROVED_HEAD" =~ ^0+$ && "$APPROVED_HEAD" != "$PIN_ROOT" && "$APPROVED_HEAD" != "$PIN_INPUTS" ]]
+          [[ "$APPROVED_WORKFLOW" =~ ^[0-9a-f]{64}$ && ! "$APPROVED_WORKFLOW" =~ ^0+$ ]]
+          [[ "$GITHUB_SHA" == "$APPROVED_HEAD" && "$WORKFLOW_HEAD" == "$GITHUB_SHA" && "$DISPATCH_HEAD" == "$GITHUB_SHA" ]]
+      - name: Read the approved three-commit history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /001_user_settings.sql
+            /002_db_d_r3_i_candidate.sql
+            /003_trusted_transaction_layer.sql
+            /004_public_trusted_rpc.sql
+            /README.md
+            /check.py
+            /.github/workflows/foodday-r4-pg17.yml
+      - name: Verify all three raw commits, exact file sets and bytes before provisioning
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3.12 -I -B - <<'VERIFY'
+          import hashlib, os, subprocess
+          from pathlib import Path
+          def require(ok):
+              if not ok:
+                  raise SystemExit('Commit or file verification failed')
+          def git(*args):
+              return subprocess.check_output(['git','--no-replace-objects',*args])
+          def parents(commit):
+              header=git('cat-file','commit',commit).split(b'\n\n',1)[0]
+              return [line[7:].decode('ascii') for line in header.split(b'\n') if line.startswith(b'parent ')]
+          root=os.environ['PIN_ROOT']
+          inputs=os.environ['PIN_INPUTS']
+          head=os.environ['APPROVED_HEAD']
+          require(git('rev-parse','HEAD').strip().decode('ascii')==head==os.environ['GITHUB_SHA'])
+          require(parents(head)==[inputs] and parents(inputs)==[root] and parents(root)==[])
+          require(git("rev-parse",root+"^{tree}").strip().decode("ascii")=="cda94807b0dfae396ac8708ccb0f55c457609ee4")
+          require(git("rev-parse",inputs+"^{tree}").strip().decode("ascii")=="b8f710cc588e0370ce9214afb4e2052047c0a5c5")
+          native={
+              '001_user_settings.sql': '368926c66510af5713359fe6028b35f0156f541ba1655613266f71fa0ca02924',
+              '002_db_d_r3_i_candidate.sql': '3a35dd463d9a7b585f3f1ab64d30095b374a03e5c4052e97a121859260f27e9e',
+              '003_trusted_transaction_layer.sql': 'a9777d8111507a8d3c2e1c09a87faac98fa076ae1707beb4e02ae84b8bc28d53',
+              '004_public_trusted_rpc.sql': '8a7206bbac5420c5435c5ec02aada89fb52aaeca3ec938d6297340904aaed17a',
+              'check.py': 'f0c75efa54a0f64b049651211901f1483e80a5f055f44d6fcd18041b4e7dc1b8',
+          }
+          workflow='.github/workflows/foodday-r4-pg17.yml'
+          readme={'README.md': '5596b6621f924724fe85cee052c2b4223aec19527bd6f9493d6bad1853b5766d'}
+          input_files={**readme,**native}
+          final={**input_files,workflow:os.environ['APPROVED_WORKFLOW']}
+          def verify_tree(commit,expected):
+              pending=dict(expected)
+              entries=git('ls-tree','-r','-z','--full-tree',commit).split(b'\0')
+              require(entries.pop()==b'' and len(entries)==len(pending))
+              for entry in entries:
+                  meta,path=entry.split(b'\t',1)
+                  name=path.decode('ascii')
+                  mode,kind,oid=meta.split()
+                  require(mode==b'100644' and kind==b'blob' and name in pending)
+                  data=git('cat-file','blob',oid.decode('ascii'))
+                  require(hashlib.sha256(data).hexdigest()==pending.pop(name))
+                  if commit==head:
+                      file=Path(name)
+                      require(file.is_file() and not file.is_symlink() and file.read_bytes()==data)
+              require(not pending)
+          for directory in ('.github','.github/workflows'):
+              require(Path(directory).is_dir() and not Path(directory).is_symlink())
+          require({p.name for p in Path('.').iterdir()}==set(input_files)|{'.git','.github'})
+          require({p.as_posix() for p in Path('.github').iterdir()}=={'.github/workflows'})
+          require({p.as_posix() for p in Path('.github/workflows').iterdir()}=={workflow})
+          verify_tree(root,readme)
+          verify_tree(inputs,input_files)
+          verify_tree(head,final)
+          print('Verified repository',os.environ['PIN_REPO'],'root',root,'inputs',inputs,'head',head)
+          print('Exact commit chain, file modes, SHA-256 and checked-out bytes: PASS (1 -> 6 -> 7 files)')
+          for name in sorted(final):
+              print(final[name],name)
+          VERIFY
+          [[ "$(/usr/bin/python3.12 -I -V)" == 'Python 3.12.3' ]]
+          [[ "$(docker version --format '{{.Client.Version}} {{.Server.Version}}')" == '28.0.4 28.0.4' ]]
+      - name: Ephemeral database and two clients on a private Unix socket
+        shell: bash
+        timeout-minutes: 7
+        env:
+          IMAGE: docker.io/library/postgres@sha256:c971265bf9c7e0a53d124a8d1d08ec8ced4d51476eba8ae119301a925f8b83f5
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/fd-guest-$GITHUB_RUN_ID"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          docker pull --platform linux/amd64 "$IMAGE" >/dev/null
+          cid=$(docker run --rm -d --pull=never --platform linux/amd64 --network none \
+            --user postgres --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=512m --tmpfs /var/lib/postgresql/data:rw,size=16m \
+            --memory 1g --pids-limit 128 --stop-signal SIGINT --entrypoint /bin/bash "$IMAGE" -euc '
+              cd /tmp
+              export PATH=/usr/lib/postgresql/17/bin:/usr/bin:/bin
+              initdb -D /tmp/cluster --locale=C -E UTF8 --auth-local=peer --auth-host=scram-sha-256 >/dev/null
+              exec postgres -D /tmp/cluster -c listen_addresses= -k /tmp -c max_connections=12 -c shared_buffers=32MB
+            ')
+          [[ "$cid" =~ ^[0-9a-f]{64}$ ]]
+          cleanup() {
+            docker stop -t 8 "$cid" >/dev/null || exit 1
+            for n in {1..15}; do
+              remaining=$(docker ps -aq --no-trunc --filter "id=$cid") || exit 1
+              if [[ -z "$remaining" ]]; then break; fi
+              sleep 0.2
+            done
+            [[ -z "$remaining" ]] || exit 1
+            echo 'Temporary container removed'
+          }
+          trap cleanup EXIT
+          [[ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$cid")" == none ]]
+          db=(docker exec --user postgres "$cid" /usr/lib/postgresql/17/bin/psql)
+          client=$("${db[@]}" --version)
+          [[ "$client" == 'psql (PostgreSQL) 17.12'* ]]
+          printf '%s\n' "$client"
+          for i in {1..40}; do
+            if docker exec --user postgres "$cid" /usr/lib/postgresql/17/bin/pg_isready -h /tmp -d postgres -U postgres -q; then break; fi
+            sleep 0.5
+          done
+          [[ "$("${db[@]}" -XqAtw -h /tmp -d postgres -U postgres -c 'show server_version_num')" == 170012 ]]
+          timeout 240s /usr/bin/python3.12 -I -B check.py "$cid"
