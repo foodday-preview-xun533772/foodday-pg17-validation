@@ -190,7 +190,7 @@ def inventory():
         a.end(False)
     log('acl',denied=4,tables=len(TABLES),client='nobody',effective='authenticated')
     log('native', server=obs.sql('show server_version'), encoding=obs.sql('show server_encoding'),
-        collation=obs.sql('show lc_collate'), zone=obs.sql('show timezone'), isolation='read committed',
+        collation=obs.sql('select datcollate from pg_catalog.pg_database where datname=current_database()'), zone=obs.sql('show timezone'), isolation='read committed',
         pidA=a.pid,pidB=b.pid,observer=obs.pid,role='authenticated',pool='NOT RUN',realAuth='NOT RUN')
 
 
@@ -524,7 +524,7 @@ def main():
           os.getenv('GITHUB_REPOSITORY')=='foodday-preview-xun533772/foodday-pg17-validation' and
           re.fullmatch('[1-9][0-9]*',os.getenv('PIN_REPO','')) and
           os.getenv('GITHUB_REPOSITORY_ID')==os.getenv('PIN_REPO') and
-          os.getenv('GITHUB_REF')=='refs/heads/main' and os.getenv('GITHUB_RUN_NUMBER')=='1' and
+          os.getenv('GITHUB_REF')=='refs/heads/main' and os.getenv('GITHUB_RUN_NUMBER')=='2' and
           os.getenv('GITHUB_RUN_ATTEMPT')=='1' and re.fullmatch('[0-9a-f]{40}',expected) and
           os.getenv('GITHUB_SHA')==expected==os.getenv('WORKFLOW_HEAD')==os.getenv('DISPATCH_HEAD'),'scope')
     cid=sys.argv[1]
