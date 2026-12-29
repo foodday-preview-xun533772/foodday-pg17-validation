@@ -21,13 +21,14 @@ jobs:
       github.event.repository.visibility == 'public' &&
       toJSON(github.event.repository.private) == 'false' && toJSON(github.event.repository.fork) == 'false' &&
       github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' &&
-      github.run_number == '1' && github.run_attempt == '1'
+      github.run_number == '2' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       PIN_REPO: '1515019213'
       PIN_ROOT: 'a1c168b722be57222f00ca058ab6fb27edf578e4'
       PIN_INPUTS: '041d85ac7c662ee467c8e5d82a6b2b39710b1a15'
+      PIN_FIRST: 'ed46803c330e0774cd0ee46ae44047f1b4cfd183'
       APPROVED_HEAD: ${{ vars.FD_R4_APPROVED_COMMIT }}
       APPROVED_WORKFLOW: ${{ vars.FD_R4_WORKFLOW_SHA256 }}
       DISPATCH_HEAD: ${{ inputs.approved_commit }}
@@ -43,17 +44,18 @@ jobs:
           [[ "$GITHUB_ACTOR" == xun533772-afk && "$GITHUB_ACTOR_ID" == 367344224 && "$GITHUB_TRIGGERING_ACTOR" == "$GITHUB_ACTOR" ]]
           [[ "$PIN_REPO" =~ ^[1-9][0-9]*$ && "$PIN_REPO" == "$GITHUB_REPOSITORY_ID" ]]
           [[ "$WORKFLOW_PATH" == "$GITHUB_REPOSITORY/.github/workflows/foodday-r4-pg17.yml@$GITHUB_REF" ]]
-          [[ "$GITHUB_RUN_NUMBER" == 1 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_RUN_NUMBER" == 2 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
           [[ "$PIN_ROOT" =~ ^[0-9a-f]{40}$ && ! "$PIN_ROOT" =~ ^0+$ ]]
           [[ "$PIN_INPUTS" =~ ^[0-9a-f]{40}$ && ! "$PIN_INPUTS" =~ ^0+$ && "$PIN_INPUTS" != "$PIN_ROOT" ]]
-          [[ "$APPROVED_HEAD" =~ ^[0-9a-f]{40}$ && ! "$APPROVED_HEAD" =~ ^0+$ && "$APPROVED_HEAD" != "$PIN_ROOT" && "$APPROVED_HEAD" != "$PIN_INPUTS" ]]
+          [[ "$PIN_FIRST" =~ ^[0-9a-f]{40}$ && ! "$PIN_FIRST" =~ ^0+$ && "$PIN_FIRST" != "$PIN_ROOT" && "$PIN_FIRST" != "$PIN_INPUTS" ]]
+          [[ "$APPROVED_HEAD" =~ ^[0-9a-f]{40}$ && ! "$APPROVED_HEAD" =~ ^0+$ && "$APPROVED_HEAD" != "$PIN_ROOT" && "$APPROVED_HEAD" != "$PIN_INPUTS" && "$APPROVED_HEAD" != "$PIN_FIRST" ]]
           [[ "$APPROVED_WORKFLOW" =~ ^[0-9a-f]{64}$ && ! "$APPROVED_WORKFLOW" =~ ^0+$ ]]
           [[ "$GITHUB_SHA" == "$APPROVED_HEAD" && "$WORKFLOW_HEAD" == "$GITHUB_SHA" && "$DISPATCH_HEAD" == "$GITHUB_SHA" ]]
-      - name: Read the approved three-commit history
+      - name: Read the approved five-commit history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 5
           persist-credentials: false
           submodules: false
           lfs: false
@@ -66,12 +68,12 @@ jobs:
             /README.md
             /check.py
             /.github/workflows/foodday-r4-pg17.yml
-      - name: Verify all three raw commits, exact file sets and bytes before provisioning
+      - name: Verify all five raw commits, exact file sets and bytes before provisioning
         shell: bash
         run: |
           set -euo pipefail
           /usr/bin/python3.12 -I -B - <<'VERIFY'
-          import hashlib, os, subprocess
+          import hashlib, os, re, subprocess
           from pathlib import Path
           def require(ok):
               if not ok:
@@ -83,11 +85,18 @@ jobs:
               return [line[7:].decode('ascii') for line in header.split(b'\n') if line.startswith(b'parent ')]
           root=os.environ['PIN_ROOT']
           inputs=os.environ['PIN_INPUTS']
+          first=os.environ['PIN_FIRST']
           head=os.environ['APPROVED_HEAD']
           require(git('rev-parse','HEAD').strip().decode('ascii')==head==os.environ['GITHUB_SHA'])
-          require(parents(head)==[inputs] and parents(inputs)==[root] and parents(root)==[])
+          head_parents=parents(head)
+          require(len(head_parents)==1)
+          repair=head_parents[0]
+          require(re.fullmatch(r"[0-9a-f]{40}",repair) and len({root,inputs,first,repair,head})==5)
+          require(parents(repair)==[first] and parents(first)==[inputs] and parents(inputs)==[root] and parents(root)==[])
           require(git("rev-parse",root+"^{tree}").strip().decode("ascii")=="cda94807b0dfae396ac8708ccb0f55c457609ee4")
           require(git("rev-parse",inputs+"^{tree}").strip().decode("ascii")=="b8f710cc588e0370ce9214afb4e2052047c0a5c5")
+          require(git("rev-parse",first+"^{tree}").strip().decode("ascii")=="76a2196c3bcf2f019caf8097fbd79ffd88ac0185")
+          require(git("rev-parse",repair+"^{tree}").strip().decode("ascii")=="a1b6bf2ff5fabbf551253cf4a6a09d999c1ca7f8")
           native={
               '001_user_settings.sql': '368926c66510af5713359fe6028b35f0156f541ba1655613266f71fa0ca02924',
               '002_db_d_r3_i_candidate.sql': '3a35dd463d9a7b585f3f1ab64d30095b374a03e5c4052e97a121859260f27e9e',
@@ -98,7 +107,9 @@ jobs:
           workflow='.github/workflows/foodday-r4-pg17.yml'
           readme={'README.md': '5596b6621f924724fe85cee052c2b4223aec19527bd6f9493d6bad1853b5766d'}
           input_files={**readme,**native}
-          final={**input_files,workflow:os.environ['APPROVED_WORKFLOW']}
+          first_files={**input_files,workflow:'c58cb7bfe6f8fc6413fdfaedc4fd3d510181da2890adf80e2277a261bc6f2652'}
+          repaired={**first_files,'check.py':'ad5c31306be4b3ff51d5c9e0986c0dfe072fa19b5746e575b75a744752c010eb'}
+          final={**repaired,workflow:os.environ['APPROVED_WORKFLOW']}
           def verify_tree(commit,expected):
               pending=dict(expected)
               entries=git('ls-tree','-r','-z','--full-tree',commit).split(b'\0')
@@ -121,9 +132,12 @@ jobs:
           require({p.as_posix() for p in Path('.github/workflows').iterdir()}=={workflow})
           verify_tree(root,readme)
           verify_tree(inputs,input_files)
+          verify_tree(first,first_files)
+          verify_tree(repair,repaired)
           verify_tree(head,final)
-          print('Verified repository',os.environ['PIN_REPO'],'root',root,'inputs',inputs,'head',head)
-          print('Exact commit chain, file modes, SHA-256 and checked-out bytes: PASS (1 -> 6 -> 7 files)')
+          print('Verified repository',os.environ['PIN_REPO'],'root',root,'inputs',inputs,'first',first,'repair',repair,'head',head)
+          print('Exact commit chain, file modes, SHA-256 and checked-out bytes: PASS (1 -> 6 -> 7 -> 7 -> 7 files)')
+          print('Recovery run number=2, attempt=1; prior revision preserved; only driver then workflow changed')
           for name in sorted(final):
               print(final[name],name)
           VERIFY
